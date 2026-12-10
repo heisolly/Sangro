@@ -1,0 +1,718 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../server/src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum SellerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum KycStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum ProductUnit {
+  KG
+  BAG
+  CRATE
+  PIECE
+  LITRE
+  TONNE
+  BUNDLE
+  BOX
+  OTHER
+}
+
+enum InventoryMovementType {
+  STOCK_RECEIVED
+  STOCK_ADJUSTED
+  STOCK_RESERVED
+  STOCK_RELEASED
+  STOCK_SOLD
+  STOCK_EXPIRED
+}
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  ABANDONED
+}
+
+enum OrderGroupStatus {
+  PENDING_PAYMENT
+  PAID
+  PARTIALLY_FULFILLED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  PARTIALLY_FULFILLED
+  SHIPPED
+  READY_FOR_PICKUP
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum Currency {
+  NGN
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  MOCK
+}
+
+enum PaymentStatus {
+  INITIATED
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  SPLIT
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum WalletEntryType {
+  CREDIT
+  DEBIT
+}
+
+enum WalletEntryReason {
+  CHECKOUT_PAYMENT
+  REFUND
+  CANCELLED_ORDER
+  PROMO
+  ADMIN_ADJUSTMENT
+}
+
+enum WalletReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+}
+
+enum DeliveryMethod {
+  DELIVERY
+  FARM_GATE_PICKUP
+}
+
+enum DeliveryStatus {
+  PENDING
+  CONFIRMED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supabaseAuthId String    @unique @db.Uuid
+  email          String    @unique
+  firstName      String
+  lastName       String
+  phone          String?   @unique
+  deletedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  roles               UserRoleAssignment[]
+  addresses           Address[]
+  seller              Seller?
+  carts               Cart[]
+  orderGroups         OrderGroup[]
+  approvedSellers     Seller[]             @relation("SellerApprover")
+  approvedProducts    Product[]            @relation("ProductApprover")
+  orderEvents         OrderStatusEvent[]   @relation("OrderEventActor")
+  payments            Payment[]            @relation("PaymentInitiator")
+  wallet              Wallet?
+  walletReservations  WalletReservation[]
+  adminWalletEntries  WalletEntry[]        @relation("WalletEntryAdmin")
+  inventoryMovements  InventoryMovement[]  @relation("InventoryMovementActor")
+  deliveryEvents      DeliveryEvent[]      @relation("DeliveryEventActor")
+  notifications       Notification[]
+  adminAuditLogs      AdminAuditLog[]      @relation("AdminAuditActor")
+  updatedFeatureFlags FeatureFlag[]        @relation("FeatureFlagUpdater")
+
+  @@index([deletedAt])
+}
+
+model UserRoleAssignment {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @db.Uuid
+  role      UserRole
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
+model Address {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @db.Uuid
+  label        String?
+  recipient    String
+  phone        String
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String
+  lga          String?
+  postalCode   String?
+  countryCode  String   @default("NG") @db.Char(2)
+  latitude     Decimal? @db.Decimal(9, 6)
+  longitude    Decimal? @db.Decimal(9, 6)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  user         User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  pickupSeller Seller? @relation("SellerPickupAddress")
+
+  @@index([userId])
+  @@index([state, lga])
+}
+
+model Seller {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String       @unique @db.Uuid
+  businessName     String?
+  farmName         String?
+  status           SellerStatus @default(PENDING)
+  kycStatus        KycStatus    @default(NOT_STARTED)
+  kycType          String?
+  kycVerifiedAt    DateTime?    @db.Timestamptz(3)
+  farmGatePickup   Boolean      @default(false)
+  pickupAddressId  String?      @unique @db.Uuid
+  approvedAt       DateTime?    @db.Timestamptz(3)
+  approvedByUserId String?      @db.Uuid
+  rejectionReason  String?
+  deletedAt        DateTime?    @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
+
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  pickupAddress  Address?              @relation("SellerPickupAddress", fields: [pickupAddressId], references: [id], onDelete: SetNull)
+  approvedBy     User?                 @relation("SellerApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  deliveryZones  SellerDeliveryZone[]
+  products       Product[]
+  payoutAccounts SellerPayoutAccount[]
+  orders         Order[]               @relation("OrderSeller")
+
+  @@index([status, deletedAt])
+  @@index([approvedByUserId])
+}
+
+model SellerPayoutAccount {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sellerId                String    @db.Uuid
+  bankCode                String
+  accountName             String
+  accountNumberCiphertext Bytes     @db.ByteA
+  encryptionKeyVersion    Int
+  isPrimary               Boolean   @default(false)
+  verifiedAt              DateTime? @db.Timestamptz(3)
+  deletedAt               DateTime? @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+
+  @@index([sellerId, deletedAt])
+}
+
+model Category {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parentId        String?  @db.Uuid
+  name            String
+  slug            String   @unique
+  description     String?
+  attributeSchema Json?    @db.JsonB
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId, isActive])
+  @@index([isActive, sortOrder])
+}
+
+model Product {
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sellerId             String        @db.Uuid
+  categoryId           String        @db.Uuid
+  name                 String
+  slug                 String        @unique
+  description          String?
+  unit                 ProductUnit
+  pricePerUnitKobo     BigInt
+  minimumOrderQuantity Decimal       @default(1) @db.Decimal(14, 3)
+  stockOnHand          Decimal       @default(0) @db.Decimal(14, 3)
+  stockReserved        Decimal       @default(0) @db.Decimal(14, 3)
+  harvestDate          DateTime?     @db.Date
+  bestBeforeDate       DateTime?     @db.Date
+  seasonStartsAt       DateTime?     @db.Date
+  seasonEndsAt         DateTime?     @db.Date
+  attributes           Json          @default("{}") @db.JsonB
+  status               ProductStatus @default(DRAFT)
+  approvedAt           DateTime?     @db.Timestamptz(3)
+  approvedByUserId     String?       @db.Uuid
+  rejectionReason      String?
+  deletedAt            DateTime?     @db.Timestamptz(3)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
+
+  seller             Seller              @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  approvedBy         User?               @relation("ProductApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  images             ProductImage[]
+  inventoryMovements InventoryMovement[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+
+  @@index([sellerId, status, deletedAt])
+  @@index([categoryId, status, deletedAt])
+  @@index([status, createdAt])
+  @@index([harvestDate, bestBeforeDate])
+  @@index([approvedByUserId])
+}
+
+model ProductImage {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId   String   @db.Uuid
+  url         String
+  storagePath String
+  altText     String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId, sortOrder])
+}
+
+model InventoryMovement {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId    String                @db.Uuid
+  actorUserId  String?               @db.Uuid
+  orderId      String?               @db.Uuid
+  movementType InventoryMovementType
+  quantity     Decimal               @db.Decimal(14, 3)
+  reference    String                @unique
+  reason       String?
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime              @updatedAt @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  actor   User?   @relation("InventoryMovementActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([productId, createdAt])
+  @@index([actorUserId])
+  @@index([orderId])
+  @@index([movementType, createdAt])
+}
+
+model Cart {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String     @db.Uuid
+  status    CartStatus @default(ACTIVE)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(3)
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items CartItem[]
+
+  @@index([userId, status])
+}
+
+model CartItem {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cartId    String   @db.Uuid
+  productId String   @db.Uuid
+  quantity  Decimal  @db.Decimal(14, 3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+}
+
+model OrderGroup {
+  id                     String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  buyerId                String           @db.Uuid
+  status                 OrderGroupStatus @default(PENDING_PAYMENT)
+  currency               Currency         @default(NGN)
+  subtotalKobo           BigInt
+  deliveryFeeKobo        BigInt
+  totalKobo              BigInt
+  walletAmountKobo       BigInt
+  cardAmountKobo         BigInt
+  checkoutIdempotencyKey String?          @unique
+  checkoutRequestHash    String?          @db.VarChar(64)
+  expiresAt              DateTime?        @db.Timestamptz(3)
+  createdAt              DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime         @updatedAt @db.Timestamptz(3)
+
+  buyer             User               @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  orders            Order[]
+  payments          Payment[]
+  walletReservation WalletReservation?
+  walletEntries     WalletEntry[]
+
+  @@index([buyerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model Order {
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderGroupId       String      @db.Uuid
+  sellerId           String      @db.Uuid
+  status             OrderStatus @default(PENDING_PAYMENT)
+  currency           Currency    @default(NGN)
+  subtotalKobo       BigInt
+  deliveryFeeKobo    BigInt
+  totalKobo          BigInt
+  sellerNameSnapshot String
+  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
+
+  orderGroup         OrderGroup          @relation(fields: [orderGroupId], references: [id], onDelete: Restrict)
+  seller             Seller              @relation("OrderSeller", fields: [sellerId], references: [id], onDelete: Restrict)
+  items              OrderItem[]
+  statusEvents       OrderStatusEvent[]
+  deliveries         Delivery[]
+  inventoryMovements InventoryMovement[]
+  walletEntries      WalletEntry[]
+
+  @@index([orderGroupId])
+  @@index([sellerId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId            String      @db.Uuid
+  productId          String?     @db.Uuid
+  productName        String
+  sellerNameSnapshot String
+  unit               ProductUnit
+  unitPriceKobo      BigInt
+  quantity           Decimal     @db.Decimal(14, 3)
+  fulfilledQuantity  Decimal     @default(0) @db.Decimal(14, 3)
+  cancelledQuantity  Decimal     @default(0) @db.Decimal(14, 3)
+  lineTotalKobo      BigInt
+  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusEvent {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId     String       @db.Uuid
+  actorUserId String?      @db.Uuid
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  reason      String?
+  metadata    Json?        @db.JsonB
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  actor User? @relation("OrderEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([actorUserId])
+}
+
+model Payment {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderGroupId       String          @db.Uuid
+  userId             String          @db.Uuid
+  provider           PaymentProvider
+  method             PaymentMethod
+  status             PaymentStatus   @default(INITIATED)
+  providerReference  String          @unique
+  idempotencyKey     String?
+  amountKobo         BigInt
+  currency           Currency        @default(NGN)
+  rawProviderPayload Json?           @db.JsonB
+  initializedAt      DateTime        @default(now()) @db.Timestamptz(3)
+  confirmedAt        DateTime?       @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
+
+  orderGroup OrderGroup @relation(fields: [orderGroupId], references: [id], onDelete: Restrict)
+  user       User       @relation("PaymentInitiator", fields: [userId], references: [id], onDelete: Restrict)
+  refunds    Refund[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([orderGroupId, status])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Refund {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId          String       @db.Uuid
+  reference          String       @unique
+  providerReference  String?      @unique
+  amountKobo         BigInt
+  currency           Currency     @default(NGN)
+  status             RefundStatus @default(PENDING)
+  reason             String
+  rawProviderPayload Json?        @db.JsonB
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@index([status, createdAt])
+}
+
+model Wallet {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String   @unique @db.Uuid
+  balanceKobo BigInt   @default(0)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  entries WalletEntry[]
+}
+
+model WalletReservation {
+  id           String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String                  @db.Uuid
+  orderGroupId String                  @unique @db.Uuid
+  amountKobo   BigInt
+  status       WalletReservationStatus @default(ACTIVE)
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                @updatedAt @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderGroup OrderGroup @relation(fields: [orderGroupId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status])
+}
+
+model WalletEntry {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId         String            @db.Uuid
+  orderGroupId     String?           @db.Uuid
+  orderId          String?           @db.Uuid
+  adminUserId      String?           @db.Uuid
+  type             WalletEntryType
+  reason           WalletEntryReason
+  amountKobo       BigInt
+  balanceAfterKobo BigInt
+  reference        String            @unique
+  note             String?
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+
+  wallet     Wallet      @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  orderGroup OrderGroup? @relation(fields: [orderGroupId], references: [id], onDelete: Restrict)
+  order      Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  adminUser  User?       @relation("WalletEntryAdmin", fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@index([orderGroupId])
+  @@index([orderId])
+  @@index([adminUserId])
+  @@index([reason, createdAt])
+}
+
+model DeliveryZone {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String   @unique
+  name        String
+  state       String
+  lga         String?
+  baseFeeKobo BigInt   @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  sellers    SellerDeliveryZone[]
+  deliveries Delivery[]
+
+  @@index([state, lga, isActive])
+}
+
+model SellerDeliveryZone {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sellerId        String   @db.Uuid
+  zoneId          String   @db.Uuid
+  deliveryFeeKobo BigInt?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  seller Seller       @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  zone   DeliveryZone @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+
+  @@unique([sellerId, zoneId])
+  @@index([zoneId, isActive])
+}
+
+model Delivery {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId         String         @unique @db.Uuid
+  zoneId          String?        @db.Uuid
+  method          DeliveryMethod
+  status          DeliveryStatus @default(PENDING)
+  feeKobo         BigInt         @default(0)
+  addressSnapshot Json?          @db.JsonB
+  recipientName   String?
+  recipientPhone  String?
+  deliveredAt     DateTime?      @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  order        Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  zone         DeliveryZone?   @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  statusEvents DeliveryEvent[]
+
+  @@index([zoneId, status])
+  @@index([status, createdAt])
+}
+
+model DeliveryEvent {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deliveryId  String          @db.Uuid
+  actorUserId String?         @db.Uuid
+  fromStatus  DeliveryStatus?
+  toStatus    DeliveryStatus
+  note        String?
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  actor    User?    @relation("DeliveryEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryId, createdAt])
+  @@index([actorUserId])
+}
+
+model Notification {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String?             @db.Uuid
+  channel     NotificationChannel
+  status      NotificationStatus  @default(PENDING)
+  templateKey String
+  recipient   String
+  payload     Json                @db.JsonB
+  providerRef String?
+  sentAt      DateTime?           @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String   @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  reason      String?
+  before      Json?    @db.JsonB
+  after       Json?    @db.JsonB
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  actor User @relation("AdminAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([action, createdAt])
+}
+
+model FeatureFlag {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key             String   @unique
+  enabled         Boolean  @default(false)
+  description     String?
+  updatedByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  updatedBy User? @relation("FeatureFlagUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([updatedByUserId])
+}
