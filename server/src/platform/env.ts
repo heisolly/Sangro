@@ -10,7 +10,10 @@ if (initialNodeEnvironment !== "production") {
   });
 }
 
-const parsedEnvironment = EnvironmentSchema.safeParse(process.env);
+const parsedEnvironment = EnvironmentSchema.safeParse({
+  ...process.env,
+  API_PORT: process.env.PORT ?? process.env.API_PORT,
+});
 
 if (!parsedEnvironment.success) {
   const issues = parsedEnvironment.error.issues
